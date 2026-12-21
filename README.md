@@ -6,7 +6,7 @@ Order food from any AI assistant, over MCP. Three pieces in one Next.js app:
 2. **Twiggy MCP server** (`/mcp`): Streamable HTTP, bearer token per user. *(Day 2)*
 3. **Genie** (`/`): Twiggy's own web agent on the same MCP tools. *(Day 3)*
 
-**Live:** _add Vercel URL_
+**Live:** https://twiggy-genie-six.vercel.app/
 
 ## Feature status
 
