@@ -28,6 +28,7 @@ export const POST = handle(async (req: Request) => {
     tools: gateTools(tools, facts),
     stopWhen: stepCountIs(MAX_STEPS),
     temperature: 0.2,
+    maxRetries: 5, // backs off and retries on Groq rate limits
     onFinish: async () => { await client.close(); },
     onError: async ({ error }) => { console.error("Genie error:", error); await client.close(); },
   });

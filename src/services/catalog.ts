@@ -17,7 +17,7 @@ export const searchSchema = z.object({
   min_spice: z.number().int().min(1).max(5).optional().describe("1 = mild, 5 = very spicy"),
   max_spice: z.number().int().min(1).max(5).optional(),
   include_closed: z.boolean().default(false),
-  limit: z.number().int().min(1).max(20).default(8),
+  limit: z.number().int().min(1).max(20).default(5),
 });
 export type SearchInput = z.infer<typeof searchSchema>;
 
@@ -82,10 +82,16 @@ export async function searchRestaurants(user: User, input: SearchInput) {
   })
     .filter((x) => x.dishes.length > 0)
     .map((x) => ({
-      ...x.restaurant,
+      // Compact on purpose: search results go back to the LLM on every step, so we send
+      // only what it needs to choose (full details are in get_menu).
+      id: x.restaurant.id, name: x.restaurant.name, cuisine: x.restaurant.cuisine, rating: x.restaurant.rating,
+      is_open: x.restaurant.is_open, description_untrusted: x.restaurant.description_untrusted,
       fastest_eta_minutes: Math.min(...x.dishes.map((d) => d.eta_minutes)),
       matching_dish_count: x.dishes.length,
-      top_dishes: x.dishes.slice(0, 5),
+      top_dishes: x.dishes.slice(0, 3).map((d) => ({
+        id: d.id, name: d.name, price: d.price, veg_type: d.veg_type, allergens: d.allergens,
+        spice_level: d.spice_level, rating: d.rating, eta_minutes: d.eta_minutes, safe_for_you: d.safe_for_you,
+      })),
     }))
     // Restaurants with a dish matching the query by name rank above name/cuisine-only matches.
     .sort((a, b) => queryRank(b.top_dishes[0].name) - queryRank(a.top_dishes[0].name) || b.rating - a.rating)

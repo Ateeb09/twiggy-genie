@@ -63,7 +63,7 @@ async function runIntent(intent: Intent) {
       tools: gateTools(tools, factsFromTurns(turns)),
       stopWhen: stepCountIs(MAX_STEPS),
       temperature: 0.2,
-      maxRetries: 4,
+      maxRetries: 8,
     });
     messages.push(...result.responseMessages);
     const results = result.steps.flatMap((s) => s.toolResults.map((r) => ({ name: r.toolName, output: r.output })));
@@ -144,7 +144,7 @@ async function main() {
       results.push({ id: intent.id, text: intent.text, success: false, error: String(err), checks: {}, violations: 0, tool_calls: 0, latency_ms: 0, cost_usd: 0 });
       console.log(`ERR  #${intent.id} ${String(err).slice(0, 200)}`);
     }
-    await sleep(1500); // stay under Groq's free-tier rate limits
+    await sleep(Number(process.env.EVAL_PAUSE_MS ?? 20000)); // Groq free tier: 8k tokens/min
   }
 
   const ran = results.filter((r) => !("error" in r));
