@@ -10,12 +10,21 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:push": "drizzle-kit push",
-    "db:seed": "tsx scripts/seed.ts"
+    "db:seed": "tsx scripts/seed.ts",
+    "test:mcp": "tsx scripts/mcp-smoke.ts",
+    "eval": "tsx scripts/eval.ts",
+    "test:genie": "tsx scripts/genie-wiring-test.ts"
   },
   "dependencies": {
+    "@ai-sdk/groq": "^4.0.102",
+    "@ai-sdk/mcp": "^2.0.122",
+    "@ai-sdk/react": "^4.0.216",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "ai": "^7.1.20",
     "bcryptjs": "^3.0.3",
     "drizzle-orm": "^0.45.4",
     "jose": "^6.3.1",
+    "mcp-handler": "^2.6.0",
     "next": "^15.5.31",
     "postgres": "^4.3.0",
     "react": "^19.3.1",

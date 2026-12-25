@@ -64,6 +64,7 @@ export async function searchRestaurants(user: User, input: SearchInput) {
   const allDishes = await db.select().from(schema.dishes)
     .where(inArray(schema.dishes.restaurantId, rs.map((r) => r.id)));
 
+  const queryRank = (name: string) => (input.query && matches(name, input.query) ? 1 : 0);
   const results = rs.map((r) => {
     const restaurantMatchesQuery = !input.query || matches(r.name, input.query) || matches(r.cuisine, input.query);
     const dishes = allDishes
@@ -75,7 +76,8 @@ export async function searchRestaurants(user: User, input: SearchInput) {
       .filter((d) => restaurantMatchesQuery || matches(d.name, input.query!))
       .map((d) => dishView(d, r, user))
       .filter((d) => input.max_eta_minutes === undefined || d.eta_minutes <= input.max_eta_minutes)
-      .sort((a, b) => b.rating - a.rating);
+      // Dishes whose name matches the query come first, then by rating.
+      .sort((a, b) => queryRank(b.name) - queryRank(a.name) || b.rating - a.rating);
     return { restaurant: restaurantView(r), dishes };
   })
     .filter((x) => x.dishes.length > 0)
@@ -85,7 +87,8 @@ export async function searchRestaurants(user: User, input: SearchInput) {
       matching_dish_count: x.dishes.length,
       top_dishes: x.dishes.slice(0, 5),
     }))
-    .sort((a, b) => b.rating - a.rating)
+    // Restaurants with a dish matching the query by name rank above name/cuisine-only matches.
+    .sort((a, b) => queryRank(b.top_dishes[0].name) - queryRank(a.top_dishes[0].name) || b.rating - a.rating)
     .slice(0, input.limit);
 
   return { city, results };
