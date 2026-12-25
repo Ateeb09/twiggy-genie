@@ -71,4 +71,4 @@ Genie asks exactly one clarifying question when it can't sensibly choose a dish:
 | Injection sentences stripped and the field named `description_untrusted` | Keeps instructions out of the LLM context | Pattern-based; the real guarantee is that actions are gated in code |
 | Stateless MCP (Streamable HTTP via `mcp-handler`) | Works on serverless, no Redis | No server-initiated notifications |
 | Live tracking via SSE that closes after ~50 s | Fits serverless time limits; `EventSource` reconnects | Not a persistent socket |
-| Groq `openai/gpt-oss-120b` (configurable via `GROQ_MODEL`) | Fast, good tool calling, cheap | Free tier rate limits during evals |
+| LLM switchable in `.env`: Groq (`GROQ_MODEL`) or Gemini (`LLM_PROVIDER=google`) | Free tiers differ in limits; Groq free tier is 100 requests/day per model, too few for evals | Behaviour can differ slightly between models |

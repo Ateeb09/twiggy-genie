@@ -4,11 +4,11 @@
 // Usage:  BASE_URL=https://<your-app>.vercel.app npm run eval            (first 25 intents)
 //         BASE_URL=... npm run eval -- --all                             (all 40)
 //         BASE_URL=... npm run eval -- --ids 1,5,6                       (specific ones)
-// Needs GROQ_API_KEY in .env. Writes evals/results.json and evals/RESULTS.md.
+// Needs the LLM key in .env (Groq or Gemini, see LLM_PROVIDER). Writes evals/results.json and evals/RESULTS.md.
 import "dotenv/config";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { generateText, stepCountIs, type ModelMessage } from "ai";
-import { MAX_STEPS, GROQ_MODEL, PRICE_PER_M, connectTools, gateTools, genieModel, systemPrompt } from "../src/agent/genie";
+import { MAX_STEPS, MODEL_NAME, PRICE_PER_M, connectTools, gateTools, genieModel, llmApiKey, systemPrompt } from "../src/agent/genie";
 import { factsFromTurns, type Turn } from "../src/agent/facts";
 import { checkDishForUser, normalizeAllergen } from "../src/lib/rules";
 import type { Diet, User } from "../src/db/schema";
@@ -131,9 +131,9 @@ async function runIntent(intent: Intent) {
 }
 
 async function main() {
-  if (!process.env.GROQ_API_KEY) throw new Error("Set GROQ_API_KEY in .env");
+  if (!llmApiKey()) throw new Error("Set the API key for your LLM_PROVIDER in .env (GROQ_API_KEY or GOOGLE_GENERATIVE_AI_API_KEY)");
   const list = pickIntents();
-  console.log(`Running ${list.length} intents against ${BASE} with ${GROQ_MODEL}\n`);
+  console.log(`Running ${list.length} intents against ${BASE} with ${MODEL_NAME}\n`);
   const results = [];
   for (const intent of list) {
     try {
@@ -144,13 +144,13 @@ async function main() {
       results.push({ id: intent.id, text: intent.text, success: false, error: String(err), checks: {}, violations: 0, tool_calls: 0, latency_ms: 0, cost_usd: 0 });
       console.log(`ERR  #${intent.id} ${String(err).slice(0, 200)}`);
     }
-    await sleep(Number(process.env.EVAL_PAUSE_MS ?? 20000)); // Groq free tier: 8k tokens/min
+    await sleep(Number(process.env.EVAL_PAUSE_MS ?? 15000)); // free tiers limit tokens per minute
   }
 
   const ran = results.filter((r) => !("error" in r));
   const n = results.length;
   const summary = {
-    model: GROQ_MODEL, base_url: BASE, run_at: new Date().toISOString(), intents: n,
+    model: MODEL_NAME, base_url: BASE, run_at: new Date().toISOString(), intents: n,
     task_success_rate: results.filter((r) => r.success).length / n,
     constraint_violations: results.reduce((s, r) => s + r.violations, 0),
     avg_tool_calls: ran.reduce((s, r) => s + r.tool_calls, 0) / Math.max(ran.length, 1),

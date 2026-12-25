@@ -16,6 +16,7 @@
     "test:genie": "tsx scripts/genie-wiring-test.ts"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.149",
     "@ai-sdk/groq": "^4.0.102",
     "@ai-sdk/mcp": "^2.0.122",
     "@ai-sdk/react": "^4.0.216",

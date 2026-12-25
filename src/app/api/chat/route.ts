@@ -3,7 +3,7 @@ import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from 
 import { getUser, tokenFromRequest } from "@/lib/auth";
 import { HttpError, handle } from "@/lib/http";
 import { listOrders } from "@/services/orders";
-import { MAX_STEPS, connectTools, gateTools, genieModel, systemPrompt } from "@/agent/genie";
+import { LLM_PROVIDER, MAX_STEPS, connectTools, gateTools, genieModel, llmApiKey, systemPrompt } from "@/agent/genie";
 import { factsFromTurns, turnsFromUIMessages } from "@/agent/facts";
 
 export const maxDuration = 60;
@@ -11,7 +11,7 @@ export const maxDuration = 60;
 export const POST = handle(async (req: Request) => {
   const user = await getUser(req);
   if (!user) throw new HttpError(401, "Not signed in");
-  if (!process.env.GROQ_API_KEY) throw new HttpError(500, "GROQ_API_KEY is not set");
+  if (!llmApiKey()) throw new HttpError(500, `API key for LLM_PROVIDER=${LLM_PROVIDER} is not set`);
 
   const { messages } = (await req.json()) as { messages: UIMessage[] };
   const recent = messages.slice(-30); // keep the prompt bounded

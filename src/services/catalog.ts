@@ -46,11 +46,19 @@ export function dishView(dish: Dish, restaurant: Restaurant, user: User) {
 
 const matches = (text: string, q: string) => text.toLowerCase().includes(q.toLowerCase());
 
+// "chicken biryani for two" -> ["chicken", "biryani"]: drop filler words and plurals so
+// natural phrases still match dish names.
+const STOPWORDS = new Set(["a", "an", "the", "for", "two", "three", "four", "some", "something", "and", "with", "of", "me", "please", "order", "get", "want", "i", "under", "less", "more", "spicy", "mild", "veg", "food"]);
+export function queryTokens(q: string): string[] {
+  return q.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !STOPWORDS.has(w)).map((w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w));
+}
+const matchesAll = (text: string, tokens: string[]) => tokens.every((t) => text.toLowerCase().includes(t));
+
 /**
  * Search restaurants for this user. Only dishes that are safe for the user's diet and
  * allergens count as matches, so a restaurant with nothing the user can eat is not returned.
  */
-export async function searchRestaurants(user: User, input: SearchInput) {
+export async function searchRestaurants(user: User, input: SearchInput): Promise<{ city: string; results: any[]; note?: string; alternatives?: any[] }> {
   const city = input.city ? normalizeCity(input.city) : user.city;
   if (!city) throw new HttpError(400, `Unknown city: ${input.city}`);
 
@@ -59,21 +67,22 @@ export async function searchRestaurants(user: User, input: SearchInput) {
   let rs = await db.select().from(schema.restaurants).where(and(...conds));
   if (input.cuisine) rs = rs.filter((r) => matches(r.cuisine, input.cuisine!));
   if (input.min_rating !== undefined) rs = rs.filter((r) => r.rating >= input.min_rating!);
-  if (!rs.length) return { city, results: [] };
+  if (!rs.length) return { city, results: [], note: `No open restaurants in ${city} match these filters.` };
 
   const allDishes = await db.select().from(schema.dishes)
     .where(inArray(schema.dishes.restaurantId, rs.map((r) => r.id)));
 
-  const queryRank = (name: string) => (input.query && matches(name, input.query) ? 1 : 0);
+  const tokens = input.query ? queryTokens(input.query) : [];
+  const queryRank = (name: string) => (tokens.length && matchesAll(name, tokens) ? 1 : 0);
   const results = rs.map((r) => {
-    const restaurantMatchesQuery = !input.query || matches(r.name, input.query) || matches(r.cuisine, input.query);
+    const restaurantMatchesQuery = !tokens.length || matchesAll(`${r.name} ${r.cuisine}`, tokens);
     const dishes = allDishes
       .filter((d) => d.restaurantId === r.id)
       .filter((d) => checkDishForUser(user, d).ok)
       .filter((d) => input.max_price === undefined || d.price <= input.max_price)
       .filter((d) => input.min_spice === undefined || d.spiceLevel >= input.min_spice)
       .filter((d) => input.max_spice === undefined || d.spiceLevel <= input.max_spice)
-      .filter((d) => restaurantMatchesQuery || matches(d.name, input.query!))
+      .filter((d) => restaurantMatchesQuery || matchesAll(d.name, tokens))
       .map((d) => dishView(d, r, user))
       .filter((d) => input.max_eta_minutes === undefined || d.eta_minutes <= input.max_eta_minutes)
       // Dishes whose name matches the query come first, then by rating.
@@ -97,6 +106,16 @@ export async function searchRestaurants(user: User, input: SearchInput) {
     .sort((a, b) => queryRank(b.top_dishes[0].name) - queryRank(a.top_dishes[0].name) || b.rating - a.rating)
     .slice(0, input.limit);
 
+  if (!results.length && (input.query || input.cuisine)) {
+    // Nothing matched the words: return the best safe dishes that meet the other filters.
+    const fallback = await searchRestaurants(user, { ...input, query: undefined, cuisine: undefined, limit: 3 });
+    return {
+      city,
+      results: [],
+      note: `No restaurant in ${city} has "${input.query ?? input.cuisine}" that fits the user's diet, allergens and filters. Do not search again with similar words. Tell the user it is not available in ${city} and offer one of the alternatives.`,
+      alternatives: fallback.results,
+    };
+  }
   return { city, results };
 }
 

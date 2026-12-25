@@ -10,22 +10,34 @@
 //   3. The prompt: tells the model how to behave (ask vs act, show previews, tone).
 import { createMCPClient } from "@ai-sdk/mcp";
 import { createGroq } from "@ai-sdk/groq";
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import type { ToolSet } from "ai";
 import type { User } from "@/db/schema";
 
-export const GROQ_MODEL = process.env.GROQ_MODEL ?? "openai/gpt-oss-120b";
+// LLM provider is switchable from .env: LLM_PROVIDER=groq (default) or google (Gemini).
+export const LLM_PROVIDER = (process.env.LLM_PROVIDER ?? "groq").toLowerCase();
+export const GROQ_MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
+export const GOOGLE_MODEL = process.env.GOOGLE_MODEL || "gemini-2.5-flash";
+export const MODEL_NAME = LLM_PROVIDER === "google" ? GOOGLE_MODEL : GROQ_MODEL;
 export const MAX_STEPS = 10;
 
 /** USD per 1M tokens, used for the cost figure in evals. Update if you change model. */
 export const PRICE_PER_M = {
-  input: Number(process.env.GROQ_PRICE_IN ?? 0.15),
-  output: Number(process.env.GROQ_PRICE_OUT ?? 0.6),
+  input: Number(process.env.LLM_PRICE_IN ?? 0.15),
+  output: Number(process.env.LLM_PRICE_OUT ?? 0.6),
 };
 
 export function genieModel() {
+  if (LLM_PROVIDER === "google") {
+    const google = createGoogleGenerativeAI({ apiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY });
+    return google(GOOGLE_MODEL);
+  }
   const groq = createGroq({ apiKey: process.env.GROQ_API_KEY });
   return groq(GROQ_MODEL);
 }
+
+/** The API key for the selected provider (used to fail fast with a clear message). */
+export const llmApiKey = () => (LLM_PROVIDER === "google" ? process.env.GOOGLE_GENERATIVE_AI_API_KEY : process.env.GROQ_API_KEY);
 
 // ---------- Facts about the conversation that the code-level gates use ----------
 export type ConversationFacts = {
@@ -51,14 +63,32 @@ export function isAffirmative(text: string): boolean {
  * Wraps the MCP tools with Genie-specific gates. The MCP server still enforces its own
  * rules; these stop the model from placing an order the user hasn't clearly approved.
  */
+/** Max search_restaurants calls in one reply. Stops the model from searching in circles. */
+export const MAX_SEARCHES_PER_TURN = 3;
+
 export function gateTools(tools: ToolSet, facts: ConversationFacts): ToolSet {
   const place = tools.place_order;
   if (!place?.execute) return tools;
   const execute = place.execute;
   const blocked = (reason: string) => ({ isError: true, content: [{ type: "text", text: `BLOCKED BY GENIE: ${reason}` }] });
 
+  // A new gateTools() is built for every reply, so this counter is per turn.
+  let searches = 0;
+  const search = tools.search_restaurants;
+  const searchExecute = search?.execute;
+  const gatedSearch: ToolSet = search && searchExecute ? {
+    search_restaurants: {
+      ...search,
+      execute: async (args: Record<string, unknown>, options: Parameters<typeof searchExecute>[1]) => {
+        if (++searches > MAX_SEARCHES_PER_TURN) return blocked(`Already searched ${MAX_SEARCHES_PER_TURN} times. Stop searching and reply to the user with what you found, or ask them one question.`);
+        return searchExecute(args, options);
+      },
+    } as typeof search,
+  } : {};
+
   return {
     ...tools,
+    ...gatedSearch,
     place_order: {
       ...place,
       execute: async (args: Record<string, unknown>, options: Parameters<typeof execute>[1]) => {
@@ -96,7 +126,7 @@ HOW TO WORK
 1. Decide: ask or act.
    - Ask exactly ONE short clarifying question when you cannot pick a dish sensibly: no dish, cuisine, or craving given (e.g. "something nice"), or a follow-up like "make it two" when the cart is empty and nothing was discussed. Offer 2-3 concrete options in the question.
    - Otherwise act: pick the single best match yourself (fits every constraint, highest rating), add it to the cart and call preview_order in the SAME turn. Never ask the user to choose from a list of options.
-2. Find food with search_restaurants (use filters: query, cuisine, max_price, max_eta_minutes, min_spice/max_spice). Use get_menu for a specific restaurant.
+2. Find food with search_restaurants (use filters: query, cuisine, max_price, max_eta_minutes, min_spice/max_spice). Use short dish words in query, e.g. "chicken biryani", not the whole sentence. Use get_menu for a specific restaurant. If a search returns a note saying nothing matched, do not search again: tell the user it isn't available in their city and offer one of the alternatives it returned (add it and preview only if it clearly fits what they asked; otherwise ask).
 3. Respect every constraint the user states in this conversation (price limit, delivery time, spice, people count) plus the profile. If the user mentions an allergen not in the profile, pass it in extra_allergens.
 4. If the user asks for something unsafe for them (allergen or diet), do not add it. Say why in one line and suggest a safe alternative.
 5. add_to_cart, then preview_order, then show the preview: items with quantity and price, total, ETA, delivery address. End with: "Shall I place this order? (yes/no)".

@@ -55,7 +55,12 @@ export function registerTwiggyTools(server: McpServer, getUser: GetUser) {
     title: "Search restaurants",
     description: `Find open restaurants and dishes for the signed-in user. Only dishes that fit the user's diet and allergens are returned. ${UNTRUSTED_NOTE}`,
     inputSchema: searchSchema,
-    outputSchema: z.object({ city: z.string(), results: z.array(restaurantOut.extend({ fastest_eta_minutes: z.number(), top_dishes: z.array(dishOut) })) }),
+    outputSchema: z.object({
+      city: z.string(),
+      results: z.array(restaurantOut.extend({ fastest_eta_minutes: z.number(), top_dishes: z.array(dishOut) })),
+      note: z.string().optional(),
+      alternatives: z.array(restaurantOut.extend({ fastest_eta_minutes: z.number(), top_dishes: z.array(dishOut) })).optional(),
+    }),
     annotations: { readOnlyHint: true },
   }, async (args, ctx) => run(async () => searchRestaurants(await getUser(ctx), searchSchema.parse(args))));
 
